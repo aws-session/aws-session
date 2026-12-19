@@ -1,0 +1,2 @@
+# Keep source formatting stable on every platform, including Windows checkouts.
+* text=auto eol=lf

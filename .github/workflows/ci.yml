@@ -1,0 +1,44 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; supports SHA-256 repositories
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0; Node.js 24
+        with:
+          go-version: '1.24.x'
+          cache: true
+      - name: Check formatting
+        shell: bash
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build ./...
+  cross-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; supports SHA-256 repositories
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0; Node.js 24
+        with:
+          go-version: '1.24.x'
+      - name: Compile supported targets
+        shell: bash
+        run: |
+          for target_os in darwin linux windows; do
+            for target_arch in amd64 arm64; do
+              GOOS="$target_os" GOARCH="$target_arch" CGO_ENABLED=0 go build -o "$RUNNER_TEMP/aws-scope-$target_os-$target_arch" .
+            done
+          done

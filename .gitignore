@@ -32,3 +32,9 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# AWS Scope build/release output
+/aws-scope
+/aws-scope.exe
+/dist/
+*.test

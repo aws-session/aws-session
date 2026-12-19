@@ -1,0 +1,87 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - name: Read version and check existing release
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(cat VERSION)"
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$ ]]; then
+            echo 'VERSION must contain X.Y.Z or X.Y.Z-{alpha,beta,rc}.N' >&2
+            exit 1
+          fi
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            # A published version is immutable. Retry an interrupted release only
+            # when the tag still identifies this exact tested commit.
+            if [[ "$(git rev-list -n 1 "$tag")" != "$(git rev-parse HEAD)" ]]; then
+              echo "Version $tag is already tagged; bump VERSION to publish again."
+              echo 'publish=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .draft 2>release-error.txt)" || {
+              if ! grep -q 'HTTP 404' release-error.txt; then
+                cat release-error.txt >&2
+                exit 1
+              fi
+              release=missing
+            }
+            rm -f release-error.txt
+            if [[ "$release" == false ]]; then
+              echo 'publish=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo 'publish=true' >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.version.outputs.publish == 'true'
+        with:
+          go-version-file: go.mod
+      - name: Create release tag
+        if: steps.version.outputs.publish == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if ! git show-ref --verify --quiet "refs/tags/$TAG"; then
+            git tag "$TAG"
+            git push origin "refs/tags/$TAG"
+          fi
+      # Publish here: tags pushed with GITHUB_TOKEN do not trigger other workflows.
+      - name: Build ZIPs, generate checksums and publish
+        if: steps.version.outputs.publish == 'true'
+        uses: goreleaser/goreleaser-action@9c156ee8a17a598857849441385a2041ef570552 # v6.3.0
+        with:
+          version: v2.13.0
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

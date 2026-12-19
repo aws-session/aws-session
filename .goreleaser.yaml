@@ -1,0 +1,22 @@
+version: 2
+project_name: aws-scope
+builds:
+  - id: aws-scope
+    binary: aws-scope
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+archives:
+  - formats: [zip]
+    name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    files: [README.md, LICENSE]
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+changelog:
+  sort: asc
+release:
+  draft: false
+  prerelease: auto
